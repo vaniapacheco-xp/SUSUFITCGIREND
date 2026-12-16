@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Escala de Usabilidad SUS - PomRend</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:linear-gradient(135deg,#667eea,#764ba2);margin:0;min-height:100vh;color:#333}
+.container{max-width:800px;margin:auto;padding:20px}
+.card{background:#fff;border-radius:15px;padding:24px;margin-top:20px;box-shadow:0 10px 30px rgba(0,0,0,.2)}
+h2{color:#1e3c72;margin-top:0}
+.info{background:#e7f3ff;border-left:4px solid #2196F3;padding:12px 15px;border-radius:5px;margin:14px 0;font-size:14px}
+button{padding:13px;border:none;border-radius:10px;background:#4caf50;color:#fff;cursor:pointer;margin-top:12px;width:100%;font-size:16px;font-weight:bold}
+button:disabled{opacity:.6;cursor:not-allowed}
+.hidden{display:none}
+.progress{height:10px;background:#ddd;border-radius:10px;overflow:hidden;margin:12px 0 18px}
+.bar{height:100%;width:0;background:#4caf50;transition:width .2s}
+.item{background:#f8f9fa;border-left:4px solid #667eea;border-radius:10px;padding:14px;margin-bottom:14px}
+.item p{margin:0 0 10px;font-weight:bold}
+.scale{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;text-align:center}
+.scale label{border:2px solid #e0e0e0;background:#fff;border-radius:8px;padding:10px 0;cursor:pointer;font-weight:bold}
+.scale label:hover{border-color:#667eea}
+.scale input{display:none}
+.scale label:has(input:checked){background:#667eea;color:#fff;border-color:#667eea}
+.ends{display:flex;justify-content:space-between;font-size:12px;color:#666;margin-top:6px}
+.msg{padding:14px;border-radius:10px;margin-top:14px;font-size:14px}
+.ok{background:#d4edda;color:#155724}
+.warn{background:#fff3cd;color:#856404;border-left:4px solid #ffc107}
+.err{background:#f8d7da;color:#721c24}
+.dl{display:inline-block;margin-top:10px;background:#28a745;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:bold}
+</style>
+</head>
+<body>
+<div class="container">
+
+<div class="card" id="login">
+<h2>Escala de Usabilidad del Sistema (SUS)</h2>
+<p>Evaluación de la página web <strong>PomRend</strong>.</p>
+<div class="info">Tus respuestas se utilizarán únicamente con fines académicos y de investigación. Responde con sinceridad: no hay respuestas correctas o incorrectas.</div>
+<input type="email" id="correo" placeholder="ejemplo@uan.edu.mx" style="width:100%;padding:12px;border:2px solid #ddd;border-radius:8px;font-size:14px">
+<button onclick="login()">Comenzar</button>
+<div id="loginError" class="msg err hidden"></div>
+</div>
+
+<div class="card hidden" id="quiz">
+<h2>Usabilidad de PomRend</h2>
+<p id="usuario"></p>
+<div class="info"><strong>Instrucciones:</strong> indica qué tan de acuerdo estás con cada afirmación: <strong>1 = Totalmente en desacuerdo</strong>, <strong>5 = Totalmente de acuerdo</strong>.</div>
+<div class="progress"><div class="bar" id="barra"></div></div>
+<form id="formulario"></form>
+<button id="btnEnviar" onclick="enviar()">Enviar evaluación</button>
+<div id="estado"></div>
+</div>
+
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { initializeFirestore, collection, addDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAATrKZ7TPpwseR8X3g1SG99jVtDmiO134",
+  authDomain: "instrumtcgipom.firebaseapp.com",
+  projectId: "instrumtcgipom",
+  storageBucket: "instrumtcgipom.firebasestorage.app",
+  messagingSenderId: "817705977294",
+  appId: "1:817705977294:web:f722e1bfce7008fd76579f"
+};
+const app = initializeApp(firebaseConfig);
+const db = initializeFirestore(app, { experimentalForceLongPolling: true }, "default");
+const COLECCION = "usabilidad_sus";
+const TIMEOUT_MS = 20000;
+let usuario = null;
+
+// Ítems impares: redactados en positivo. Ítems pares: sentido inverso.
+const items = [
+  "Creo que me gustaría usar la página PomRend con frecuencia.",
+  "Encontré la página PomRend innecesariamente compleja.",
+  "Pensé que la página PomRend era fácil de usar.",
+  "Creo que necesitaría el apoyo de un técnico para poder usar la página PomRend.",
+  "Encontré que las diversas funciones de PomRend estaban bien integradas.",
+  "Pensé que había demasiada inconsistencia en la página PomRend.",
+  "Imagino que la mayoría de las personas aprenderían a usar PomRend muy rápidamente.",
+  "Encontré la página PomRend muy incómoda de usar.",
+  "Me sentí muy seguro(a) al usar la página PomRend.",
+  "Necesité aprender muchas cosas antes de poder usar la página PomRend."
+];
+
+const form = document.getElementById("formulario");
+items.forEach((t, i) => {
+  const d = document.createElement("div");
+  d.className = "item";
+  let radios = "";
+  for (let v = 1; v <= 5; v++) radios += `<label><input type="radio" name="r${i + 1}" value="${v}">${v}</label>`;
+  d.innerHTML = `<p>${i + 1}. ${t}</p><div class="scale">${radios}</div><div class="ends"><span>Totalmente en desacuerdo</span><span>Totalmente de acuerdo</span></div>`;
+  form.appendChild(d);
+});
+form.addEventListener("change", () => {
+  const c = form.querySelectorAll("input:checked").length;
+  document.getElementById("barra").style.width = (c / items.length) * 100 + "%";
+});
+
+window.login = () => {
+  const err = document.getElementById("loginError");
+  err.classList.add("hidden");
+  const correo = document.getElementById("correo").value.trim().toLowerCase();
+  if (!correo.endsWith("@uan.edu.mx")) {
+    err.classList.remove("hidden");
+    err.innerText = "Escribe tu correo institucional @uan.edu.mx";
+    return;
+  }
+  usuario = { email: correo };
+  document.getElementById("login").classList.add("hidden");
+  document.getElementById("quiz").classList.remove("hidden");
+  document.getElementById("usuario").innerText = "Alumno: " + correo;
+};
+
+function interpretar(p) {
+  if (p <= 50) return "Baja usabilidad";
+  if (p <= 70) return "Aceptable";
+  if (p <= 85) return "Buena";
+  return "Excelente";
+}
+
+function conTimeout(promesa, ms) {
+  return new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error("TIMEOUT")), ms);
+    promesa.then(v => { clearTimeout(t); res(v); }).catch(e => { clearTimeout(t); rej(e); });
+  });
+}
+
+window.enviar = async () => {
+  const estado = document.getElementById("estado");
+  const resp = [];
+  for (let i = 1; i <= 10; i++) {
+    const r = document.querySelector(`input[name=r${i}]:checked`);
+    if (!r) { alert("Responde todos los ítems. Falta el ítem " + i + "."); return; }
+    resp.push(parseInt(r.value));
+  }
+
+  // Impares: valor - 1 | Pares: 5 - valor | Suma x 2.5
+  let suma = 0;
+  resp.forEach((v, idx) => { suma += (idx % 2 === 0) ? v - 1 : 5 - v; });
+  const puntaje = suma * 2.5;
+
+  const registro = {
+    instrumento: "SUS-PomRend",
+    correo: usuario.email,
+    puntajeSUS: puntaje,
+    interpretacion: interpretar(puntaje),
+    fecha: new Date().toISOString()
+  };
+  resp.forEach((v, idx) => { registro["r" + (idx + 1)] = v; });
+
+  const btn = document.getElementById("btnEnviar");
+  btn.disabled = true;
+  estado.innerHTML = '<div class="msg">Guardando...</div>';
+
+  try {
+    await conTimeout(addDoc(collection(db, COLECCION), registro), TIMEOUT_MS);
+    estado.innerHTML = '<div class="msg ok">✓ ¡Gracias! Tu evaluación se guardó correctamente.</div>';
+    btn.style.display = "none";
+  } catch (e) {
+    console.error(e);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(registro, null, 2)], { type: "application/json" }));
+    const nombre = `sus_${usuario.email.split("@")[0]}.json`;
+    estado.innerHTML = `<div class="msg warn"><strong>Aviso:</strong> no se pudo confirmar el guardado en línea. Descarga tu archivo de respaldo y envíalo a tu docente.<br><a class="dl" href="${url}" download="${nombre}">⬇ Descargar respaldo</a></div>`;
+    btn.disabled = false;
+  }
+};
+</script>
+</body>
+</html>
