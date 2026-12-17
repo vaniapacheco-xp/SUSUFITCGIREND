@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Exportar resultados SUS - PomRend</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:linear-gradient(135deg,#667eea,#764ba2);margin:0;min-height:100vh;padding:20px;color:#333}
+.card{max-width:700px;margin:20px auto;background:#fff;border-radius:15px;padding:26px;box-shadow:0 10px 30px rgba(0,0,0,.2)}
+h2{color:#1e3c72;margin-top:0}
+button{width:100%;padding:13px;border:none;border-radius:10px;background:#4caf50;color:#fff;font-size:16px;font-weight:bold;cursor:pointer;margin-top:12px}
+button:disabled{opacity:.6;cursor:not-allowed}
+.hidden{display:none}
+.msg{padding:12px;border-radius:10px;margin-top:14px;font-size:14px}
+.ok{background:#d4edda;color:#155724}
+.err{background:#f8d7da;color:#721c24}
+.info{background:#e7f3ff;border-left:4px solid #2196F3;padding:12px;border-radius:5px;font-size:14px}
+</style>
+</head>
+<body>
+<div class="card">
+<h2>Exportar resultados SUS (solo docente)</h2>
+<div class="info">Inicia sesión con tu cuenta de Google autorizada. El CSV incluye una fila por estudiante, con r1 a r10, puntaje SUS e interpretación, listo para jamovi.</div>
+<button id="btnLogin" onclick="login()">Iniciar con Google</button>
+<div id="panel" class="hidden">
+<p id="usuario"></p>
+<button id="btnCsv" onclick="exportar()">Descargar CSV</button>
+</div>
+<div id="estado"></div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getAuth, signInWithPopup, GoogleAuthProvider } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { initializeFirestore, collection, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+const app = initializeApp({
+  apiKey: "AIzaSyAATrKZ7TPpwseR8X3g1SG99jVtDmiO134",
+  authDomain: "instrumtcgipom.firebaseapp.com",
+  projectId: "instrumtcgipom",
+  storageBucket: "instrumtcgipom.firebasestorage.app",
+  messagingSenderId: "817705977294",
+  appId: "1:817705977294:web:f722e1bfce7008fd76579f"
+});
+const auth = getAuth(app);
+const db = initializeFirestore(app, { experimentalForceLongPolling: true }, "default");
+const estado = document.getElementById("estado");
+
+function msg(tipo, texto) { estado.innerHTML = `<div class="msg ${tipo}"></div>`; estado.firstChild.textContent = texto; }
+
+window.login = async () => {
+  try {
+    const r = await signInWithPopup(auth, new GoogleAuthProvider());
+    document.getElementById("btnLogin").classList.add("hidden");
+    document.getElementById("panel").classList.remove("hidden");
+    document.getElementById("usuario").textContent = "Sesión: " + r.user.email;
+  } catch (e) {
+    msg("err", e.code === "auth/unauthorized-domain"
+      ? "Dominio no autorizado en Firebase (Authentication → Configuración → Dominios autorizados)."
+      : "No se pudo iniciar sesión: " + (e.code || e.message));
+  }
+};
+
+const celda = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+
+window.exportar = async () => {
+  const btn = document.getElementById("btnCsv");
+  btn.disabled = true;
+  msg("ok", "Leyendo datos...");
+  try {
+    const snap = await getDocs(collection(db, "usabilidad_sus"));
+    const cols = ["id", "correo", ...Array.from({ length: 10 }, (_, i) => "r" + (i + 1)), "puntajeSUS", "interpretacion", "fecha"];
+    const filas = [cols.join(",")];
+    let n = 1;
+    snap.forEach(doc => {
+      const d = doc.data();
+      filas.push([
+        "S" + String(n++).padStart(3, "0"), d.correo,
+        ...Array.from({ length: 10 }, (_, i) => d["r" + (i + 1)]),
+        d.puntajeSUS, d.interpretacion, d.fecha
+      ].map(celda).join(","));
+    });
+    if (n === 1) { msg("err", "No hay registros en la colección usabilidad_sus todavía."); btn.disabled = false; return; }
+    const blob = new Blob(["\ufeff" + filas.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "resultados_sus_pomrend.csv";
+    a.click();
+    msg("ok", "✓ CSV descargado con " + (n - 1) + " registro(s).");
+  } catch (e) {
+    msg("err", e.code === "permission-denied"
+      ? "Sin permiso de lectura. Revisa que tu correo esté en la regla de Firestore para usabilidad_sus."
+      : "Error: " + (e.code || e.message));
+  }
+  btn.disabled = false;
+};
+</script>
+</body>
+</html>
